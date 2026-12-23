@@ -158,9 +158,7 @@ class TestAjustePotencia(unittest.TestCase):
 
         potencia_np.select.return_value.collect.return_value = [MagicMock(potencia=np.random.uniform(500, 1500, size=10)) for _ in range(5)]
 
-
         df_data.withColumn.return_value = potencia_np
-        
         
         resultado = potencia_vectorizado_udf(
             df_data,
@@ -170,7 +168,6 @@ class TestAjustePotencia(unittest.TestCase):
             self.mock_params,
             0.2
         )
-        print(resultado, type(resultado))
         self.assertEqual(resultado.shape, (3, 2))
     
     @patch('scipy.interpolate.splev')

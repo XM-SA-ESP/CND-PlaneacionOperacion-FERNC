@@ -1,9 +1,10 @@
 import json
 import unittest
-
 import pandas as pd
-
 from unittest import mock
+import os
+from tests.conftest import DATA_DIR
+from pathlib import Path
 
 from infraestructura.calculos.eolica.calculo_eolica import (
     realizar_calculo_eolicas,
@@ -13,14 +14,15 @@ from dominio.servicio.eolica.servicio_eolicas import ServicioEolicas
 from infraestructura.models.eolica.parametros import JsonModelEolica
 from utils.manipulador_excepciones import ManipuladorExcepciones
 
-
+DATA_PATH = Path(__file__).resolve().parents[3] / "data"
 class TestCalculoEolica(unittest.TestCase):
     def setUp(self) -> None:
-        with open("./tests/data/test_json_data_eolica.json") as f:
+        with open(os.path.join(DATA_DIR, "test_json_data_eolica.json")) as f:
             json_data = json.load(f)
         self.params = JsonModelEolica(**json_data)
         self.servicio_eolica = ServicioEolicas()
 
+    @mock.patch.dict(os.environ, {'VOLUME': str(DATA_PATH), 'PYTEST_CURRENT_TEST': '1', 'CERT_PATH': os.path.join(DATA_PATH, "cacert.pem")})
     @mock.patch("XM_FERNC_API.dominio.servicio.eolica.servicio_eolicas.ServicioEolicas.ejecutar_calculos")
     def test_realizar_calculo_eolicas_parametros(self, mock_ejecutar_calculos):
         """
@@ -32,6 +34,7 @@ class TestCalculoEolica(unittest.TestCase):
 
         mock_ejecutar_calculos.assert_called_once_with(self.params)
 
+    @mock.patch.dict(os.environ, {'VOLUME': str(DATA_PATH), 'PYTEST_CURRENT_TEST': '1', 'CERT_PATH': os.path.join(DATA_PATH, "cacert.pem")})
     @mock.patch("XM_FERNC_API.dominio.servicio.eolica.servicio_eolicas.ServicioEolicas.ejecutar_calculos")
     @mock.patch("XM_FERNC_API.infraestructura.calculos.eolica.calculo_eolica.enviar_excepcion_sb_transversal")
     @mock.patch("XM_FERNC_API.utils.consumidor.ConsumirApiEstado.enviar_resultados")

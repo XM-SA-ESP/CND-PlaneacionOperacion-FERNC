@@ -1,3 +1,4 @@
+import os
 import unittest
 import pandas as pd
 import numpy as np
@@ -8,17 +9,15 @@ from infraestructura.models.eolica.parametros import (
     CurvasDelFabricante,
 )
 from utils.eolica.dataclasses_eolica import Aerogenerador, Modelo, Torre
-
-from utils.eolica.funciones_calculo_temp_presion_densidad import (
-    CalculoTempPresionDensidad,
-)
+from utils.eolica.funciones_calculo_temp_presion_densidad import CalculoTempPresionDensidad
+from tests.conftest import DATA_DIR
 
 
 class TestCalculoTempPresionDensidad(unittest.TestCase):
     def setUp(self):
         self.calculo_temp_presion_densidad = CalculoTempPresionDensidad()
 
-        data = "./tests/data/test_dataframe.parquet"
+        data = os.path.join(DATA_DIR, "test_dataframe.parquet")
         self.df_pl = pl.read_parquet(data)
 
     def test_obtener_calculo_pvapor_densidad(self):

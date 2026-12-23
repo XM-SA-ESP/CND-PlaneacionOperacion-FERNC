@@ -7,15 +7,12 @@ class MensajesSolar:
     class Estado(Enum):
         DNI_DHI = "Ejecutando el modelo de descomposición - Cálculo de DNI y DHI"
         POA = "Ejecutando el modelo de transposición - Cálculo de la POA."
-        CIRCUITO_EQUIVALENTE = (
-            "Calculando los parámetros y la solución del circuito equivalente."
-        )
+        CIRCUITO_EQUIVALENTE = "Calculando los parámetros y la solución del circuito equivalente."
         ENERGIA_DC_AC = "Calculando la producción en DC / AC."
-        
-        AJUSTANDO_ENERGIA = (
-            "Ajustando la producción con las pérdidas y calculando la energía."
-        )
+        AJUSTANDO_ENERGIA = "Ajustando la producción con las pérdidas y calculando la energía."
         ENFICC = "Calculando ENFICC."
+        TEMPERATURA_PANEL = "Calcular temperatura de panel"
+        EDA = "Calculo EDA"
 
     class Error(Enum):
         DNI_DHI = "Error en el cálculo de la irradiancia difusa y directa (DHI-DNI). Verifique la serie de Irradiación Global Horizontal (GHI)."

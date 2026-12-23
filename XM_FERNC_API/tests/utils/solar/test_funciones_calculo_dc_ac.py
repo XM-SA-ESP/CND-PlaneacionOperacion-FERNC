@@ -215,6 +215,10 @@ class TestCalculoDCAC(unittest.TestCase):
         mock_params_trans.Kpc = 1
         mock_params_trans.Kt = 1
         mock_params_trans.Kin = 1
+        # Ppi debe ser un valor numerico real: pandas>=2 valida la longitud
+        # del argumento de Series.clip(upper=...), y un MagicMock sin
+        # configurar se comporta como un objeto de longitud 0.
+        mock_params_trans.Ppi = 300000.0
 
         result = self.calculo_dc_ac_instancia.ajuste_potencia_con_ihf_perdidas(
             series, mock_params_trans
@@ -229,6 +233,25 @@ class TestCalculoDCAC(unittest.TestCase):
             ],
             name="p_ac",
         )
+        pd.testing.assert_series_equal(result, expected_result)
+
+    def test_ajuste_potencia_limita_a_ppi_en_kw(self):
+        # La serie está en kWh por hora y Ppi llega en W: una planta de 70 MW
+        # (Ppi = 70.000.000 W) no puede entregar más de 70.000 kWh en una hora.
+        series = pd.Series([50000.0, 70000.0, 78875.76], name="energia_kWh")
+
+        mock_params_trans = mock.MagicMock()
+        mock_params_trans.Ihf = 0.0
+        mock_params_trans.Kpc = 0.0
+        mock_params_trans.Kt = 0.0
+        mock_params_trans.Kin = 0.0
+        mock_params_trans.Ppi = 70000000.0
+
+        result = self.calculo_dc_ac_instancia.ajuste_potencia_con_ihf_perdidas(
+            series, mock_params_trans
+        )
+
+        expected_result = pd.Series([50000.0, 70000.0, 70000.0], name="energia_kWh")
         pd.testing.assert_series_equal(result, expected_result)
 
     def test_obtener_energia(self):

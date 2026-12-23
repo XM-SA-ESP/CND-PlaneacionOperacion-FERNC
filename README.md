@@ -12,7 +12,7 @@ Proyecto requerido para las resoluciones CREG 101 006 de 2023 para plantas eóli
 # Forma de uso/Ejemplos.
 1. **Descargar el Repositorio:** Clone el repositorio a su máquina local.
 2. **Abrir el Proyecto:** Abra el proyecto utilizando su IDE preferido, como por ejemplos Visual Studio Code.
-3. **Compilar y Restaurar Paquetes:** Ejecuta la compilación del proyecto para asegurarte de que todos los archivos necesarios estén en su lugar, usando los comandos (pip install -r .\requirements.txt) y (run .\main.py) ubicado en la carpeta ".\XM_FERNC_API".
+3. **Instalar dependencias y ejecutar:** El contenedor del servicio utiliza Python 3.12; para desarrollo local, se recomienda usar esta misma versión. Desde la carpeta `XM_FERNC_API`, instala las dependencias con `python -m pip install -r requirements.txt` y ejecuta la aplicación con `python main.py`.
 4. **Configurar Variables de Entorno:** las variables de encontro se encuentran en el archivo **.env**
 5. **Instalar libreria adicional:** Configura la biblioteca SolarLib en tu proyecto, ya que es necesaria para ejecutar el modelo solar de manera efectiva [Descargar código fuente](https://github.com/XM-SA-ESP/CND-PlaneacionOperacion-SOLARLIB).
 6. **Ejemplos de uso:** en modo desarrollo, la aplicación se suscribe a una cola de mensajeria que podra ser configurada por usted en un service bus y la estructura del mensaje debe corresponder a los siguientes ejemplos:

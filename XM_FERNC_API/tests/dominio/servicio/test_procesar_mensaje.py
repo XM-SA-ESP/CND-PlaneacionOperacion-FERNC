@@ -1,7 +1,7 @@
+import os
 import json
 import unittest
 import pytest
-
 from unittest import mock
 from unittest.mock import patch, ANY
 from ctypes import ArgumentError
@@ -15,6 +15,7 @@ from dominio.servicio.procesar_mensaje import (
 from infraestructura.models.solar.parametros import JsonModelSolar
 from XM_FERNC_API.infraestructura.models.eolica.parametros import JsonModelEolica
 from XM_FERNC_API.infraestructura.models.respuesta import Respuesta
+from tests.conftest import DATA_DIR
 
 class TestProcesarMensaje(unittest.TestCase):
     def setUp(self) -> None:
@@ -28,7 +29,7 @@ class TestProcesarMensaje(unittest.TestCase):
                 "CalculoCorrecto": true
             }}
         '''
-        with open("./tests/data/test_json_data.json") as f:
+        with open(os.path.join(DATA_DIR, "test_json_data.json")) as f:
             json_data = json.load(f)
         self.params = JsonModelSolar(**json_data)
 

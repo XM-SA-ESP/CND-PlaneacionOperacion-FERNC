@@ -1,31 +1,24 @@
+import os
 import unittest
 from unittest.mock import patch, MagicMock
 import pandas as pd
 import pandas.testing as pdt
 from xm_solarlib.location import Location
-
 from utils.solar.funciones_dni_dhi import CalculoDniDhi, timer
+from tests.conftest import DATA_DIR
 
 
 class TestCalculoDniDhi(unittest.TestCase):
     def setUp(self) -> None:
-        data = "./tests/data/test_dataframe.parquet"
+        data = os.path.join(DATA_DIR, "test_dataframe.parquet")
         self.df_pd = pd.read_parquet(data)
         self.calculo_dni_dhi_instancia = CalculoDniDhi()
-        self.mock_series = pd.read_excel(
-            "./tests/data/test_series_tiempo.xlsx", index_col=0
-        )
-        self.mock_solpos = pd.read_excel(
-            "./tests/data/test_angulo_zenital.xlsx", index_col=0
-        )
-        self.mock_iext = pd.read_excel("./tests/data/test_iext.xlsx", index_col=0)
-        self.mock_dni = pd.read_excel("./tests/data/test_series_dni.xlsx", index_col=0)
-        self.mock_dni_dhi = pd.read_excel(
-            "./tests/data/test_serie_dni_dhi.xlsx", index_col=0
-        )
-        self.mock_calculo_df = pd.read_excel(
-            "./tests/data/test_calculo_df.xlsx", index_col=0
-        )
+        self.mock_series = pd.read_excel(os.path.join(DATA_DIR, "test_series_tiempo.xlsx"), index_col=0)
+        self.mock_solpos = pd.read_excel(os.path.join(DATA_DIR, "test_angulo_zenital.xlsx"), index_col=0)
+        self.mock_iext = pd.read_excel(os.path.join(DATA_DIR, "test_iext.xlsx"), index_col=0)
+        self.mock_dni = pd.read_excel(os.path.join(DATA_DIR, "test_series_dni.xlsx"), index_col=0)
+        self.mock_dni_dhi = pd.read_excel(os.path.join(DATA_DIR, "test_serie_dni_dhi.xlsx"), index_col=0)
+        self.mock_calculo_df = pd.read_excel(os.path.join(DATA_DIR, "test_calculo_df.xlsx"), index_col=0)
 
         # Localizacion para tests
         self.localizacion = Location(4.604535, -74.066038, "America/Bogota", 2632.10)
@@ -95,41 +88,6 @@ class TestCalculoDniDhi(unittest.TestCase):
         # assert_frame_equal entre el resultado y el df esperado
         pdt.assert_frame_equal(resultado, resultado_esperado)
 
-    # def test_obtener_irradiacion_extraterrestre(self):
-    #     """
-    #     Prueba la función obtener_irradiacion_extraterrestre.
-
-    #     Parámetros:
-    #         self: La instancia de la clase de prueba que contiene el método de prueba.
-
-    #     Retorna:
-    #         None
-    #     """
-
-    #     # Generar Serie de tiempo para el calculo
-    #     mock_series = pd.date_range(start="1/1/2008", end="1/1/2010", freq="1h")
-
-    #     # Leer archivo local iext con el resultado esperado
-    #     resultado_esperado = pd.read_excel(
-    #         "./tests/data/test_iext_local.xlsx",
-    #         index_col=0,
-    #         header=None,
-    #         names=["iext"],
-    #     )
-    #     resultado_esperado = resultado_esperado[1:]
-
-    #     # Invocacion del metodo __obtener_irradiacion_extraterrestre
-    #     resultado = self.calculo_dni_dhi_instancia.obtener_irradiacion_extraterrestre(
-    #         mock_series
-    #     )
-
-    #     # Convertir a Dataframe para la prueba
-    #     resultado = pd.DataFrame(resultado, columns=["iext"])
-
-    #     resultado_esperado.index = resultado.index
-
-    #     # assert_frame_equal entre el resultado y el df esperado
-    #     pdt.assert_series_equal(resultado["iext"], resultado_esperado["iext"])
 
     def test_obtener_dni(self):
         """

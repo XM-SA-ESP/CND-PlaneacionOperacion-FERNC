@@ -1,7 +1,11 @@
 import time
 import os
 from logging import ERROR, INFO, getLogger, StreamHandler, Formatter
-from azure.monitor.opentelemetry import configure_azure_monitor
+
+try:
+    from azure.monitor.opentelemetry import configure_azure_monitor
+except Exception:  # pragma: no cover - optional dependency in local/dev environments
+    configure_azure_monitor = None
 
 def timer(start,end):
    hours, rem = divmod(end-start, 3600)
@@ -20,7 +24,12 @@ class DbLogger:
 
     def initialize_logger(self):
         if 'PYTEST_CURRENT_TEST' not in os.environ:
-            configure_azure_monitor(logger_name=__name__)
+            if configure_azure_monitor is not None:
+                try:
+                    configure_azure_monitor(logger_name=__name__)
+                except Exception:
+                    pass
+
             self.logger = getLogger(__name__)
             
             match self.logg_type:
@@ -36,7 +45,8 @@ class DbLogger:
             self.stream_handler = StreamHandler()                
             self.formatter = Formatter(fmt=self.logformat)
             self.stream_handler.setFormatter(self.formatter)
-            self.logger.addHandler(self.stream_handler)
+            if not any(isinstance(handler, StreamHandler) and handler.stream is not None for handler in self.logger.handlers):
+                self.logger.addHandler(self.stream_handler)
 
         else:
             print("Estamos en un entorno de test, no configuramos Azure Monitor")

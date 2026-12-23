@@ -1,20 +1,22 @@
+import os
 import json
 import unittest
 from unittest.mock import MagicMock, Mock, patch
 
 from infraestructura.models.eolica.parametros import JsonModelEolica
 from utils.manipulador_modelos import ManipuladorModelos
+from tests.conftest import DATA_DIR
 
 
 class TestManipuladorModelos(unittest.TestCase):
     def setUp(self):
         self.manipulador_modelos = ManipuladorModelos()
-        with open("./tests/data/test_json_data_actualizar_aerogeneradores.json") as f:
+        with open(os.path.join(DATA_DIR, "test_json_data_actualizar_aerogeneradores.json")) as f:
             json_data = json.load(f)
         self.json_esperado = JsonModelEolica(**json_data)
 
     def test_ajustar_aerogeneradores(self):
-        with open("./tests/data/test_json_data_eolica.json") as f:
+        with open(os.path.join(DATA_DIR, "test_json_data_eolica.json")) as f:
             json_data = json.load(f)
         params = JsonModelEolica(**json_data)
         coord_aero = (12.28768, -71.22642)
@@ -42,7 +44,7 @@ class TestManipuladorModelos(unittest.TestCase):
 
 
     def test_ajustar_aerogeneradores_distancia_no_valida(self):
-        with open("./tests/data/test_json_data_eolica.json") as f:
+        with open(os.path.join(DATA_DIR, "test_json_data_eolica.json")) as f:
             json_data = json.load(f)
         params = JsonModelEolica(**json_data)
 

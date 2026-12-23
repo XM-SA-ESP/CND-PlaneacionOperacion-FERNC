@@ -113,7 +113,10 @@ class CalculoDniDhi:
         local_df = local_df.with_columns(
             [
                 pl.struct([data_constants.COLUMN_GHI, "dni", "zenith"])
-                .apply(lambda cols: calculo_dhi(list(cols.values())))
+                .map_elements(
+                    lambda cols: calculo_dhi(list(cols.values())),
+                    return_dtype=pl.Float64,
+                )
                 .alias("dhi")
             ]
         )

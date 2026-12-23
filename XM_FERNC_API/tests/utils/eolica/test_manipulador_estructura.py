@@ -1,9 +1,10 @@
+import os
 import json
 from unittest import TestCase
 from infraestructura.models.eolica.parametros import JsonModelEolica
 from utils.eolica.dataclasses_eolica import Aerogenerador
-
 from utils.eolica.manipulador_estructura import ManipuladorEstructura
+from tests.conftest import DATA_DIR
 
 
 class TestManipuladorEstructura(TestCase):
@@ -11,7 +12,7 @@ class TestManipuladorEstructura(TestCase):
     def setUp(self) -> None:
         self.manipulador_instancia = ManipuladorEstructura()
 
-        with open("./tests/data/test_json_data_eolica.json", "r") as file:
+        with open(os.path.join(DATA_DIR, "test_json_data_eolica.json"), "r") as file:
             test_json = json.load(file)
 
         self.params = JsonModelEolica(**test_json)

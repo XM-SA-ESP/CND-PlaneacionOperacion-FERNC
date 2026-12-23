@@ -28,6 +28,4 @@ class GenerarArchivoExcel:
         # Llamar a la función generar_archivo_excel_y_subir para escribir los DataFrames
         # en el archivo Excel y subirlo a Azure Blob Storage 
                         
-        generar_archivo_excel_y_subir_volumen(
-            diccionario_hojas, nombre_archivo
-        )
+        generar_archivo_excel_y_subir_volumen(diccionario_hojas, nombre_archivo)

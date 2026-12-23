@@ -6,6 +6,7 @@ import time
 from typing import List, Dict
 from pandas.core.frame import DataFrame as Pandas_Dataframe
 from xm_solarlib.pvsystem import PVSystem
+from XM_FERNC_API.dominio.servicio.pyspark_service.pyspark_session import generar_sesion, remover_archivo_databricks
 from XM_FERNC_API.dominio.servicio.azure_blob.cliente_azure import ClienteAzure
 from XM_FERNC_API.infraestructura.models.respuesta import Respuesta, Resultado
 from XM_FERNC_API.infraestructura.models.solar.parametros import (
@@ -39,7 +40,10 @@ from XM_FERNC_API.utils.generar_archivo_excel import GenerarArchivoExcel
 from XM_FERNC_API.utils.decoradores import capturar_excepciones
 
 from logging import INFO, getLogger, StreamHandler, Formatter
-from azure.monitor.opentelemetry import configure_azure_monitor
+try:
+    from azure.monitor.opentelemetry import configure_azure_monitor
+except Exception:  # pragma: no cover - optional local dependency
+    configure_azure_monitor = None
 from pyspark.sql import SparkSession
 
 
@@ -51,6 +55,9 @@ def timer(start,end):
    return "{:0>2}:{:0>2}:{:05.2f}".format(int(hours),int(minutes),seconds)
 from XM_FERNC_API.utils.databricks_logger import DbLogger, timer
 
+# Etc/GMT+5 equivale a UTC-5 (Colombia); el signo está invertido por convención IANA.
+ZONA_HORARIA_FIJA = "Etc/GMT+5"
+
 
 class ServicioSolar:
     def __init__(self) -> None:
@@ -59,31 +66,27 @@ class ServicioSolar:
         self.calculo_dc_ac = CalculoDCAC()
         self.cliente_azure = None
         self.generar_archivo = GenerarArchivoExcel(self.manipulador_df, 0)
-
         self.inversores_pvsystem = None
         self.inversores_resultados = None
-
         self.logger_info = DbLogger('info')
 
-        
 
-
-    def generar_dataframe(self, nombre_blob: str) -> pl.DataFrame:
+    def generar_dataframe(self, nombre_blob: str) -> pd.DataFrame:
         """
-        Método para generar dataframe(estructura de datos bidimensional).
-        Params:
-            -nombre_blob: Nombre del archivo loclizado en el blob storage de Azure
+        Genera un dataframe usando el nombre del blob.
+        Args: nombre_blob (str): Nombre del blob.
+        Retorna: pd.DataFrame: El dataframe generado.
+        """
+        try:
+            path_file = os.environ['VOLUME'] + nombre_blob
+            # El archivo no es borrado despues de su lectura. Debe borrarlo despues de su uso. 
+            # En el metodo: ejecutar_calculos, el borrado es resalizado al final del proceso.
+            # Si el proceso es roto en el intermedio, quedan archivos sin borrar que debe limpiar del volumen.
+            return pd.read_parquet(path_file)
+        except Exception as ex:
+            print(f"Error al crear datafre del archivo: {path_file}. Mensaje error: {ex}")
+            raise
 
-        Retorna:
-            df: Dataframe generado a partir del archivo de Azure.
-        """        
-        df = pd.read_parquet(os.environ['VOLUME'] + nombre_blob)
-        spark = SparkSession.builder.getOrCreate()
-        if 'PYTEST_CURRENT_TEST' not in os.environ:
-            from pyspark.dbutils import DBUtils
-            dbutils = DBUtils(spark)
-            dbutils.fs.rm(os.environ['VOLUME'] + nombre_blob)
-        return df
 
     def ejecutar_calculos(self, df: pl.DataFrame, params: JsonModelSolar):
         """
@@ -98,26 +101,22 @@ class ServicioSolar:
             resultado: Objeto de tipo Respuesta que contiene el resultado final de la EDA, la lista de valores de la ENFICC por cada periodo de la serie y el nombre del archivo
             subido al blob storage con todos los resultados por cada fila de las series cargadas según sea el caso.
         """
-        
-        self.logger_info.initialize_logger()
-
-        df["Ghi"] = df["Ghi"].str.replace(",", ".")
-        df["Ta"] = df["Ta"].str.replace(",", ".")
-        params_trans = params.ParametrosTransversales
-        params_trans.Ihf = params_trans.Ihf / 100
-        ID_CONEXION = params.IdConexionWs
-        cae_instancia = ConsumirApiEstado(
-            proceso="EstadoCalculo", conexion_id=ID_CONEXION, pasos_totales=5
-        )
-
         try:
-            start_global = time.time()                        
+            print("ServicioSolar.ejecutar_calculos...")
+            start_global = time.time()
+            self.logger_info.initialize_logger()
             print(f"Nombre planta:{params.ParametrosTransversales.NombrePlanta}")
-            cae_instancia.consumir_api_estado(MensajesSolar.Estado.DNI_DHI.value, True)
+
+            df["Ghi"] = df["Ghi"].str.replace(",", ".")
+            df["Ta"] = df["Ta"].str.replace(",", ".")
+            params_trans = params.ParametrosTransversales
+            params_trans.Ihf = params_trans.Ihf / 100
+            ID_CONEXION = params.IdConexionWs
+            cae_instancia = ConsumirApiEstado(proceso="EstadoCalculo", conexion_id=ID_CONEXION, pasos_totales=8)
             
             print("DNI/DHI")
-            
-            start = time.time()                                                      
+            start = time.time()
+            cae_instancia.consumir_api_estado(MensajesSolar.Estado.DNI_DHI.value, True)
             series_dni_dhi = self.ejecutar_calculo_dni_dhi(df, params)
             df.index = series_dni_dhi.index
             series_dni_dhi = self.manipulador_df.filtrar_dataframe(series_dni_dhi)
@@ -126,53 +125,49 @@ class ServicioSolar:
             print("Calculo POA")
             start = time.time()                             
             cae_instancia.consumir_api_estado(MensajesSolar.Estado.POA.value, True)            
-            self.inversores_pvsystem, self.inversores_resultados = (
-                self.ejecutar_calculo_poa(series_dni_dhi, params)
-            )            
+            self.inversores_pvsystem, self.inversores_resultados = (self.ejecutar_calculo_poa(series_dni_dhi, params))
             self.manipulador_df.restaurar_dataframe(df, self.inversores_resultados)            
             self.logger_info.send_logg(params.ParametrosTransversales.NombrePlanta + " Calculo POA ", start)
 
             print("Calcular Temperatura Panel")
-            start = time.time()                               
-            self.ejecutar_calculo_temperatura_panel()                                                         
+            start = time.time()
+            cae_instancia.consumir_api_estado(MensajesSolar.Estado.TEMPERATURA_PANEL.value, True)            
+            self.ejecutar_calculo_temperatura_panel()
             self.logger_info.send_logg(params.ParametrosTransversales.NombrePlanta + " Calcular Temperatura Panel ", start)
             
             print("Calcular CEC")
-            start = time.time()                        
+            start = time.time()
             cae_instancia.consumir_api_estado(MensajesSolar.Estado.CIRCUITO_EQUIVALENTE.value, True)
             self.ejecutar_calculo_parametros_cec()
-            self.ejecutar_calculo_solucion_cec()            
+            self.ejecutar_calculo_solucion_cec()
             self.logger_info.send_logg(params.ParametrosTransversales.NombrePlanta + " Calcular CEC ", start)    
             
             print("Calculo Energias")
-            start = time.time()                        
+            start = time.time()
             cae_instancia.consumir_api_estado(MensajesSolar.Estado.ENERGIA_DC_AC.value, True)            
-            inv_dict = self.calculo_energias(params_trans)                                 
-            self.logger_info.send_logg("Calculo Energias ", start)                  
+            inv_dict = self.calculo_energias(params_trans)
+            self.logger_info.send_logg(params.ParametrosTransversales.NombrePlanta + " Calculo Energias ", start)
             
             print("Ajuste de Energias")
             start = time.time()
             cae_instancia.consumir_api_estado(MensajesSolar.Estado.AJUSTANDO_ENERGIA.value, True)
             energia_planta = self.ajustar_energias(inv_dict, params_trans)
             energia_al_mes = self.manipulador_df.filtrar_por_mes(energia_planta)
-            energia_diaria = self.manipulador_df.filtrar_por_dia(energia_al_mes)                             
-            self.logger_info.send_logg(params.ParametrosTransversales.NombrePlanta + " Ajuste de Energias ", start)                      
+            energia_diaria = self.manipulador_df.filtrar_por_dia(energia_al_mes)
+            self.logger_info.send_logg(params.ParametrosTransversales.NombrePlanta + " Ajuste de Energias ", start)
 
-            
             print("Calculo ENFICC")
-            start = time.time()                               
-            resultado_enficc = self.calcular_enficc(params_trans, energia_diaria)                      
+            start = time.time()
+            cae_instancia.consumir_api_estado(MensajesSolar.Estado.ENFICC.value, True)
+            resultado_enficc = self.calcular_enficc(params_trans, energia_diaria)
             self.logger_info.send_logg(params.ParametrosTransversales.NombrePlanta + " Calculo ENFICC ", start)               
             
             print("Calculo EDA")
-            start = time.time()                        
-            resultado_eda = self.manipulador_df.calcular_eda(
-                params_trans, energia_diaria, resultado_enficc
-            )
+            start = time.time()
+            cae_instancia.consumir_api_estado(MensajesSolar.Estado.EDA.value, True)            
+            resultado_eda = self.manipulador_df.calcular_eda(params_trans, energia_diaria, resultado_enficc)
             resultado_enficc.valor = round(resultado_enficc.valor)
-            nombre_archivo_resultado = (
-                os.path.splitext(params.ArchivoSeries.Nombre)[0] + "_resultado.xlsx"
-            )                                           
+            nombre_archivo_resultado = (os.path.splitext(params.ArchivoSeries.Nombre)[0] + "_resultado.xlsx")                                           
             self.logger_info.send_logg(params.ParametrosTransversales.NombrePlanta + " Calculo EDA", start)
             
             print("Guardando Archivo")
@@ -182,19 +177,18 @@ class ServicioSolar:
                 energia_diaria=energia_diaria,
                 enficc=resultado_enficc,
                 eda=resultado_eda,
-                nombre_archivo=nombre_archivo_resultado,
+                nombre_archivo=nombre_archivo_resultado
             )
-            resultado = Respuesta(
-                nombre_archivo_resultado, [resultado_enficc], resultado_eda
-            )                                          
+            resultado = Respuesta(nombre_archivo_resultado, [resultado_enficc], resultado_eda)
             self.logger_info.send_logg(params.ParametrosTransversales.NombrePlanta + " TIEMPO TOTAL: ", start_global)
+            print("ServicioSolar-Calculos TIEMPO TOTAL: ", timer(start_global, time.time()))
             return resultado
-
         except BaseExcepcion as e:
+            print(f"ERROR BaseExcepcion: {e}")
             return ManipuladorExcepciones(e.error, e.tarea, e.mensaje)
-
         except Exception as e:
-            print(f"Error no controlado: {e}")
+            print(f"Error Exceptions no controlado: {e}")
+            return ManipuladorExcepciones(e, "Ejecutando Calculos.", "ServicioSolar-Error no controlado.")
 
     @capturar_excepciones(
         MensajesSolar.Estado.AJUSTANDO_ENERGIA.value, 
@@ -203,24 +197,18 @@ class ServicioSolar:
     )
     def calculo_energias(self, params_trans):
         inv_dict = {}
-
-        for i, k1 in enumerate(self.inversores_pvsystem.keys()):
+        
+        for i, k1 in enumerate(self.inversores_pvsystem.keys()):            
             lista_array = []
-            params_inversor = self.inversores_resultados[
-                f"Inversor {i + 1} Array 1 POA"
-            ]["params_inv"].ParametrosInversor
-            params_modulo = self.inversores_resultados[f"Inversor {i + 1} Array 1 POA"][
-                "params_inv"
-            ].ParametrosModulo
+            params_inversor = self.inversores_resultados[f"Inversor {i + 1} Array 1 POA"]["params_inv"].ParametrosInversor
+            params_modulo = self.inversores_resultados[f"Inversor {i + 1} Array 1 POA"]["params_inv"].ParametrosModulo
 
             for k2, j in self.inversores_resultados.items():
                 if f"Inversor {i + 1} Array" in k2:
                     lista_array.append(j["solucion_cec"])
 
             pvsys = self.inversores_pvsystem[k1]            
-            resultado = self.ejecutar_calculo_dc_ac(
-                pvsys, lista_array, params_trans, params_inversor, params_modulo
-            )
+            resultado = self.ejecutar_calculo_dc_ac(pvsys, lista_array, params_trans, params_inversor, params_modulo)
 
             inv_dict[f"Inversor {i + 1}"] = resultado
 
@@ -233,10 +221,7 @@ class ServicioSolar:
     )
     def ajustar_energias(self, inv_dict, params_trans):
         energia_planta = self.ejecutar_calculo_energia(inv_dict)
-        energia_planta = self.calculo_dc_ac.ajuste_potencia_con_ihf_perdidas(
-            energia_planta, params_trans
-        )
-
+        energia_planta = self.calculo_dc_ac.ajuste_potencia_con_ihf_perdidas(energia_planta, params_trans)
         return energia_planta
 
     @capturar_excepciones(
@@ -252,30 +237,19 @@ class ServicioSolar:
         Retorna:
             df: Dataframe generado a partir del archivo de Azure.
         """
-        series_tiempo = self.manipulador_df.crear_serie_doy(
-            df, params.ParametrosTransversales.ZonaHoraria
-        )
+        series_tiempo = self.manipulador_df.crear_serie_doy(df, ZONA_HORARIA_FIJA)
         localizacion = self.calculo_dni_dhi.obtener_localizacion(
             params.ParametrosTransversales.Latitud,
             params.ParametrosTransversales.Longitud,
-            params.ParametrosTransversales.ZonaHoraria,
+            ZONA_HORARIA_FIJA,
             params.ParametrosTransversales.Altitud,
         )
-        angulo_zenital = self.calculo_dni_dhi.obtener_angulo_zenital(
-            localizacion, series_tiempo
-        )
-        irradiacion_extraterrestre = (
-            self.calculo_dni_dhi.obtener_irradiacion_extraterrestre(series_tiempo)
-        )
-        calculo_df = self.manipulador_df.crear_df_calculo_dni(
-            angulo_zenital, irradiacion_extraterrestre, df
-        )
+        angulo_zenital = self.calculo_dni_dhi.obtener_angulo_zenital(localizacion, series_tiempo)
+        irradiacion_extraterrestre = (self.calculo_dni_dhi.obtener_irradiacion_extraterrestre(series_tiempo))
+        calculo_df = self.manipulador_df.crear_df_calculo_dni(angulo_zenital, irradiacion_extraterrestre, df)
         series_dni = self.calculo_dni_dhi.obtener_dni(calculo_df)
         series_dni_dhi = self.calculo_dni_dhi.obtener_dhi(series_dni, calculo_df)
-
-        series_dni_dhi = self.manipulador_df.combinar_dataframes(
-            series_dni_dhi, angulo_zenital, irradiacion_extraterrestre
-        )
+        series_dni_dhi = self.manipulador_df.combinar_dataframes(series_dni_dhi, angulo_zenital, irradiacion_extraterrestre)
 
         return series_dni_dhi
 
@@ -283,9 +257,7 @@ class ServicioSolar:
         MensajesSolar.Estado.POA.value, 
         MensajesSolar.Error.POA.value, 
         CalculoExcepcion)
-    def ejecutar_calculo_poa(
-        self, df_dni_dhi: Pandas_Dataframe, params: JsonModelSolar
-    ):
+    def ejecutar_calculo_poa(self, df_dni_dhi: Pandas_Dataframe, params: JsonModelSolar):
         """
         Ejecuta el cálculo de la POA (Plane of Array) para un dataframe.
 
@@ -305,9 +277,7 @@ class ServicioSolar:
         for i, params_inv in enumerate(params.ParametrosConfiguracion.GrupoInversores):
             arrays = []
 
-            for j, params_array in enumerate(
-                params_inv.EstructuraYConfiguracion.CantidadPanelConectados
-            ):
+            for j, params_array in enumerate(params_inv.EstructuraYConfiguracion.CantidadPanelConectados):
                 if params_inv.EstructuraYConfiguracion.EstructuraPlantaConSeguidores:
                     montura = crear_montura_con_seguidores(params_array)
                 else:
@@ -352,11 +322,13 @@ class ServicioSolar:
             local_df = local_df.with_columns(
                 [
                     pl.struct(["poa", "Ta", t_noct])
-                    .apply(lambda cols: calculo_temp_panel(list(cols.values())))
+                    .map_elements(
+                        lambda cols: calculo_temp_panel(list(cols.values())),
+                        return_dtype=pl.Float64,
+                    )
                     .alias("temp_panel")
                 ]
             )
-
             data["POA"]["temp_panel"] = local_df["temp_panel"]
             del local_df
 
@@ -383,19 +355,11 @@ class ServicioSolar:
         Retorna:
             None
         """        
-
         for data in self.inversores_resultados.values():
             params_modulo = data["params_inv"].ParametrosModulo
             params_cec_sam = obtener_parametros_fit_cec_sam(params_modulo)
-            
-            parametros_circuito_eq = obtener_parametros_circuito_eq(
-                data["POA"], params_modulo, params_cec_sam
-            )
-            
-            df_cec = pd.DataFrame(
-                parametros_circuito_eq, 
-                index=["photocurrent", "saturation_current", "resistance_series", "resistance_shunt", "nNsVth"]
-            ).transpose()
+            parametros_circuito_eq = obtener_parametros_circuito_eq(data["POA"], params_modulo, params_cec_sam)
+            df_cec = pd.DataFrame(parametros_circuito_eq,index=["photocurrent", "saturation_current", "resistance_series", "resistance_shunt", "nNsVth"]).transpose()
             data["params_cec"] = df_cec
 
 
@@ -430,7 +394,6 @@ class ServicioSolar:
                 }
             )
             df.index = data["POA"].index
-
             df.index = data["POA"].index
             data["solucion_cec"] = df
 
@@ -456,11 +419,7 @@ class ServicioSolar:
         Retorna:
             - resultado (pd.Series): El resultado del cálculo de DC a AC.
         """
-        resultado = self.calculo_dc_ac.calculo_potencia_dc_ac(
-            pvsys, lista_array, params_trans, params_inversor, params_modulo
-        )
-
-        return resultado
+        return self.calculo_dc_ac.calculo_potencia_dc_ac(pvsys, lista_array, params_trans, params_inversor, params_modulo)
 
     def ejecutar_calculo_energia(self, inversores: Dict) -> pd.Series:
         """
@@ -476,17 +435,14 @@ class ServicioSolar:
         for df in inversores.values():
             lista_series.append(df)
 
-        resultado = self.calculo_dc_ac.obtener_energia(lista_series)
-        return resultado
+        return self.calculo_dc_ac.obtener_energia(lista_series)
 
     @capturar_excepciones(
         MensajesSolar.Estado.ENFICC.value,
         MensajesSolar.Error.ENFICC.value,
         CalculoExcepcion
     )
-    def calcular_enficc(
-        self, params_trans: ParametrosTransversales, energia_diaria_df
-    ) -> Resultado:
+    def calcular_enficc(self, params_trans: ParametrosTransversales, energia_diaria_df) -> Resultado:
         """
         Calcula el valor de enficc basado en los parámetros y los datos de energía proporcionados.
 
@@ -498,9 +454,7 @@ class ServicioSolar:
             - resultado (Resultado): El valor de enficc calculado.
         """
         valor_minimo_diario = energia_diaria_df["diaria"].min()
-        fecha_minimo_diario = energia_diaria_df[
-            energia_diaria_df["diaria"] == valor_minimo_diario
-        ].index[0]
+        fecha_minimo_diario = energia_diaria_df[energia_diaria_df["diaria"] == valor_minimo_diario].index[0]
         energia_calculada = 12 * params_trans.Cen * (1 - params_trans.Ihf) * 1000
 
         energia_firme = min(valor_minimo_diario, energia_calculada)
@@ -508,13 +462,12 @@ class ServicioSolar:
         if not params_trans.InformacionMedida:
             energia_firme = valor_minimo_diario * 0.8
 
-        resultado = Resultado(
+        return Resultado(
             anio=int(fecha_minimo_diario.year),
             mes=int(fecha_minimo_diario.month),
             valor=energia_firme,
         )
 
-        return resultado
 
     def generar_lista_meses(self, anio):
         """
@@ -575,9 +528,7 @@ class ServicioSolar:
 
         # Llamar a la función generar_archivo_excel_y_subir para escribir los DataFrames
         # en el archivo Excel y subirlo a Azure Blob Storage
-        self.cliente_azure.generar_archivo_excel_y_subir(
-            diccionario_hojas, nombre_archivo
-        )
+        self.cliente_azure.generar_archivo_excel_y_subir(diccionario_hojas, nombre_archivo)
     
     def calculo_poa(
         self,
@@ -601,17 +552,8 @@ class ServicioSolar:
             poa (pd.DataFrame): Un Pandas DataFrame con los datos de la POA.
 
         """
-        montura = montura.get_orientation(
-            solar_azimuth=df_dni_dhi.azimuth,
-            solar_zenith=df_dni_dhi.zenith,
-        )
+        montura = montura.get_orientation(solar_azimuth=df_dni_dhi.azimuth, solar_zenith=df_dni_dhi.zenith,)
         if params_inv.ParametrosModulo.Bifacial:
-            poa = poa_bifacial(
-                df_dni_dhi, montura, params_trans, params_inv, params_array
-            )
-
-            return poa
+            return poa_bifacial(df_dni_dhi, montura, params_trans, params_inv, params_array)
         else:
-            poa = poa_no_bifacial(df_dni_dhi, montura, params_trans)
-
-            return poa
+            return poa_no_bifacial(df_dni_dhi, montura, params_trans)

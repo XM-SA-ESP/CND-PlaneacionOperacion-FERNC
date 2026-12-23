@@ -1,9 +1,9 @@
+import os
 import json
 import unittest
-
 import pandas as pd
-
 from unittest import mock
+from pathlib import Path
 
 from infraestructura.calculos.solar.calculo_solar import (
     realizar_calculo_solares,
@@ -12,15 +12,19 @@ from infraestructura.calculos.solar.calculo_solar import (
 from dominio.servicio.solar.servicio_solares import ServicioSolar
 from infraestructura.models.solar.parametros import JsonModelSolar
 from utils.manipulador_excepciones import ManipuladorExcepciones
+from tests.conftest import DATA_DIR
 
 
 class TestCalculoSolar(unittest.TestCase):
+    DATA_PATH = Path(__file__).resolve().parents[3] / "data"
+
     def setUp(self) -> None:
-        with open("./tests/data/test_json_data.json") as f:
+        with open(os.path.join(DATA_DIR, "test_json_data.json")) as f:
             json_data = json.load(f)
         self.params = JsonModelSolar(**json_data)
         self.servicio_solar = ServicioSolar()
 
+    @mock.patch.dict(os.environ, {'VOLUME': str(DATA_PATH), 'PYTEST_CURRENT_TEST': '1', 'CERT_PATH': os.path.join(DATA_PATH, "cacert.pem")})
     @mock.patch("XM_FERNC_API.dominio.servicio.solar.servicio_solares.ServicioSolar.generar_dataframe")
     @mock.patch("XM_FERNC_API.dominio.servicio.solar.servicio_solares.ServicioSolar.ejecutar_calculos")
     def test_realizar_calculo_solares_parametros(self, mock_ejecutar_calculos, mock_generar_dataframe):
@@ -34,6 +38,7 @@ class TestCalculoSolar(unittest.TestCase):
 
         mock_ejecutar_calculos.assert_called_once()
 
+    @mock.patch.dict(os.environ, {'VOLUME': str(DATA_PATH), 'PYTEST_CURRENT_TEST': '1', 'CERT_PATH': os.path.join(DATA_PATH, "cacert.pem")})
     @mock.patch("XM_FERNC_API.dominio.servicio.solar.servicio_solares.ServicioSolar.generar_dataframe")
     @mock.patch("XM_FERNC_API.dominio.servicio.solar.servicio_solares.ServicioSolar.ejecutar_calculos")
     @mock.patch("XM_FERNC_API.infraestructura.calculos.solar.calculo_solar.enviar_excepcion_sb_transversal")
