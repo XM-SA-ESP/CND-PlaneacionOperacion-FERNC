@@ -47,7 +47,6 @@ class TestCorreccionesWorker(unittest.TestCase):
     @patch('XM_FERNC_API.utils.workers.pandas_udf', side_effect=mock_pandas_udf)
     @patch('XM_FERNC_API.utils.workers.efecto_estela_vectorizado_refactor')
     def test_wrapper_efecto_estela_vectorizado(self, mock_estela_vectorizado, mock_pandas_udf):
-        
         offshore = True
         cre = 0.02
         caracteristicas_tij = MagicMock()

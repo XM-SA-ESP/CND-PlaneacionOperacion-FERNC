@@ -28,16 +28,20 @@ def procesar_mensaje(mensaje_json, tipo_mensaje):
 
     funcion_seleccionada = switch_dict.get(tipo_mensaje, lambda param: pordefento(param))
     resultado = funcion_seleccionada(parametros)
-    enviar_resultados(resultado, parametros) #Enviar información al FE/Integración
+    envio = enviar_resultados(resultado, parametros) #Enviar información al FE/Integración
+    if resultado:
+        resultado.envio_resultados = envio
 
     print("Proceso finalizado.")
     return resultado
 
 
-def enviar_resultados(resultado: Respuesta, parametros: JsonModelSolar| JsonModelEolica):
+def enviar_resultados(resultado: Respuesta, parametros: JsonModelSolar| JsonModelEolica) -> dict:
     '''
-    Se envia los resultados al FE de Modelos FERNC y tambien a cualquier otro sistema que este invocando el endpoint de iniciar calculo en este caso SUICC
+    Se envia los resultados al FE de Modelos FERNC y tambien a cualquier otro sistema que este invocando el endpoint de iniciar calculo en este caso SUICC.
+    Retorna el diagnostico del envio a /api/Communication/EnviarMensajePersonalizado (enviado, url, status_code, error).
     '''
+    envio = None
     if resultado:
         ws_estado_fe = ConsumirApiEstado(
             proceso="CalculandoproduccionEnergetica", 
@@ -58,9 +62,10 @@ def enviar_resultados(resultado: Respuesta, parametros: JsonModelSolar| JsonMode
             }}
         '''
         #Enviar resultados al FE
-        ws_estado_fe.enviar_resultados(mensaje=json_string, exitoso=True)
+        envio = ws_estado_fe.enviar_resultados(mensaje=json_string, exitoso=True)
         #Enviar resultados al service bus transversal | SUICC
         enviar_mensaje_sb_transversal(parametros.IdAplicacion, json_string)
+    return envio
 
 def enviar_mensaje_sb_transversal(id_aplicacion: str, json_resultado: str):
    if id_aplicacion:

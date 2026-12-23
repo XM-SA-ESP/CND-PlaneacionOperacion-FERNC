@@ -1,9 +1,8 @@
+import os
 import json
 import unittest
-
 import numpy as np
 import pandas as pd
-
 from unittest.mock import MagicMock, patch
 
 from infraestructura.models.eolica.parametros import CurvasDelFabricante
@@ -13,6 +12,7 @@ from utils.eolica.funciones_correccion_velocidad_parque_eolico import \
     correccion_velocidad_parque_eolico_solo, calcular_h_buje_promedio, calculo_h_z_prima
 from utils.eolica.caracterizacion_estela import Estela
 from XM_FERNC_API.utils.manipulador_excepciones import BaseExcepcion
+from tests.conftest import DATA_DIR
 
 
 class TestCorreccionVelocidadParque(unittest.TestCase):
@@ -20,7 +20,7 @@ class TestCorreccionVelocidadParque(unittest.TestCase):
         self.correccion_velocidad = CorreccionVelocidadParque()
         self.estela = Estela()
 
-        with open("./tests/data/test_json_data_eolica.json", "r") as file:
+        with open(os.path.join(DATA_DIR, "test_json_data_eolica.json"), "r") as file:
             test_json = json.load(file)
 
         self.params = test_json

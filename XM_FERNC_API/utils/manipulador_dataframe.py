@@ -344,12 +344,18 @@ class ManipuladorDataframe:
         Nota: En caso de que no se cuente con informacion medida se usa el df directamente, si
         en caso contrario existen torres, se usa el diccionarion con los objetos Torre.
         """
+        serie_tiempo = None
         if isinstance(df, pd.DataFrame) or df is None:
             if torres:
                 torre = next(iter(torres.values()))
                 serie_tiempo = torre.dataframe.index
                 return serie_tiempo
-            
+
+            if df is None:
+                raise ValueError(
+                    "Se debe proporcionar 'df' o 'torres' para obtener la serie de tiempo."
+                )
+
             serie_tiempo = df.index
         else:
             if torres:
@@ -357,7 +363,8 @@ class ManipuladorDataframe:
                 serie_tiempo = torre.dataframe.select("index").distinct().collect()
                 return serie_tiempo
         
-            serie_tiempo = df.select("index").distinct().collect()        
+            if df is not None:
+                serie_tiempo = df.select("index").distinct().collect()        
         return serie_tiempo
 
     def transform_energia_planta(self, energia_planta: pd.Series) -> pd.DataFrame:

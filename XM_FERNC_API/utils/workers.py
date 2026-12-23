@@ -1,19 +1,13 @@
 import pandas as pd
 from pyspark.sql.functions import pandas_udf, PandasUDFType
+from pyspark.sql.types import StructField, StringType, IntegerType, ArrayType, StructType, MapType, DoubleType
+import numpy as np
+from XM_FERNC_API.dominio.servicio.pyspark_service.pyspark_session import generar_sesion
 from XM_FERNC_API.utils.eolica.funciones_correccion_velocidad_parque_eolico import (
     CorreccionVelocidadParque,
     correccion_velocidad_parque_eolico_solo
 )
 from XM_FERNC_API.utils.eolica.caracterizacion_estela import efecto_estela_vectorizado_refactor
-import pandas as pd
-from pyspark.sql.functions import pandas_udf, PandasUDFType
-from pyspark.sql.types import StructField, StringType, IntegerType, ArrayType, StructType, MapType, DoubleType
-import numpy as np
-from pyspark.sql import SparkSession
-
-
-
-# Define the schema
 
 schema = ArrayType(StructType([
         StructField("fech", StringType(), True),
@@ -22,13 +16,10 @@ schema = ArrayType(StructType([
 ]))
 
 
-
 def new_correcction(args_list_df, aerogeneradores_broadcast, modelos_broadcast):    
     @pandas_udf(schema)
     def correcciones_worker_udf(fecha: pd.Series, ordenamiento: pd.Series, h_buje_promedio: pd.Series, z_o1: pd.Series, z_o2: pd.Series) -> pd.Series:
-        
         results = []
-        
         for i in range(fecha.shape[0]):
             vel_aero_list_3 = []
             fech = fecha[i]
@@ -36,7 +27,6 @@ def new_correcction(args_list_df, aerogeneradores_broadcast, modelos_broadcast):
             h_buje = h_buje_promedio[i] 
             z1 = float(str(z_o1[i]))
             z2 = float(str(z_o2[i]))              
-            
 
             vel_aero_list = correccion_velocidad_parque_eolico_solo(
                 fech,
@@ -53,11 +43,9 @@ def new_correcction(args_list_df, aerogeneradores_broadcast, modelos_broadcast):
             else:
                 vel_aero_list_3.append((fech,None, None))            
             results.append(vel_aero_list_3)
-
-
         return pd.Series(results)
 
-    temp = args_list_df.withColumn("result", correcciones_worker_udf("fecha", "ordenamiento", "h_buje_promedio", "offshore", "z_o1", "z_o2")).select("result")    
+    temp = args_list_df.withColumn("result", correcciones_worker_udf("fecha", "ordenamiento", "h_buje_promedio", "z_o1", "z_o2")).select("result")    
     result_array= temp.collect()    
     return result_array
 
@@ -85,10 +73,7 @@ def wrapper_efecto_estela_vectorizado(offshore, cre, caracteristicas_tij, n_turb
 
             result.append(estela_result)
         return pd.Series(result)
-    spark = SparkSession.builder.getOrCreate() ##
-    spark.conf.set("spark.sql.execution.arrow.pyspark.enabled", "true")##
+
     result = df_data.withColumn("result", vectorized_udf("key", "turbine_info", "estructura_info",  "densidad")).select("result").collect()
     velocidades_estela = [np.array(row.result) for row in result]
-
-
     return velocidades_estela

@@ -3,6 +3,7 @@ import os
 
 from XM_FERNC_API.dominio.servicio.azure.cliente_az_servicebus import ClienteServiceBusTransversal
 from XM_FERNC_API.dominio.servicio.solar.servicio_solares import ServicioSolar
+from XM_FERNC_API.dominio.servicio.pyspark_service.pyspark_session import remover_archivo_databricks
 from XM_FERNC_API.infraestructura.models.solar.parametros import JsonModelSolar
 from XM_FERNC_API.utils.consumidor import ConsumirApiEstado
 
@@ -10,7 +11,7 @@ from XM_FERNC_API.utils.manipulador_excepciones import ManipuladorExcepciones
 
 def realizar_calculo_solares(params: JsonModelSolar):
     servicio = ServicioSolar()
-    df = servicio.generar_dataframe(params.ArchivoSeries.Nombre)    
+    df = servicio.generar_dataframe(params.ArchivoSeries.Nombre)
     respuesta = servicio.ejecutar_calculos(df, params)    
 
     if isinstance(respuesta, ManipuladorExcepciones):
@@ -27,9 +28,10 @@ def realizar_calculo_solares(params: JsonModelSolar):
             exitoso=False)
         
         enviar_excepcion_sb_transversal(params, mensaje_error)
-
+        remover_archivo_databricks(params.ArchivoSeries.Nombre)
         return None
-    
+
+    remover_archivo_databricks(params.ArchivoSeries.Nombre)
     return respuesta
 
 def enviar_excepcion_sb_transversal(params: JsonModelSolar, excepcion: str):

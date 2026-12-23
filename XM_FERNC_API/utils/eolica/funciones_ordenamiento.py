@@ -2,15 +2,14 @@ import numpy as np
 import pandas as pd
 
 from typing import Dict, Tuple
+from XM_FERNC_API.dominio.servicio.pyspark_service.pyspark_session import generar_sesion
 from XM_FERNC_API.utils.decoradores import capturar_excepciones
-
 from XM_FERNC_API.utils.eolica.distancia import haversine
 from XM_FERNC_API.utils.manipulador_excepciones import CalculoExcepcion
 from XM_FERNC_API.utils.mensaje_constantes import MensajesEolica
-from pyspark.sql import SparkSession
+from pyspark.sql import SparkSession, Window
 from functools import reduce
 from pyspark.sql.types import StructType, StructField, IntegerType, FloatType, DoubleType
-from pyspark.sql import Window
 from pyspark.sql.functions import row_number, lit, expr, col, sum as py_sum
 
 
@@ -75,7 +74,7 @@ class Ordenamiento:
         
 
         # Agregar una nueva columna de índice incremental
-        window = Window.orderBy("factor_reordenamiento")
+        window = Window.orderBy("factor_reordenamiento").rowsBetween(Window.unboundedPreceding, Window.unboundedFollowing)
         parque_reorganizado = parque_reorganizado.withColumn("new_index", row_number().over(window))
 
         # Eliminar la columna de índice original
@@ -107,14 +106,15 @@ class Ordenamiento:
         Retorno:
         - direcciones_por_estampa (Dict): Diccionario con Pandas DatetimeIndex como keys y Dataframe como values.
         """
+        if ss is None:
+            ss = generar_sesion()
+        
         # Configuración del parque en DataFrame
         aux_longitud = np.array([i.longitud for i in aerogeneradores.values()])
         aux_latitud = np.array([i.latitud for i in aerogeneradores.values()])
         # Seleccionar las columnas de longitud y latitud del DataFrame df_aerogeneradores
         #aux_longitud = df_aerogeneradores.select("longitud").rdd.flatMap(lambda x: x).collect()
         #aux_latitud = df_aerogeneradores.select("latitud").rdd.flatMap(lambda x: x).collect()
-
-
 
         lista_aero_df = [aero.df for aero in aerogeneradores.values()]        
         # Dataframe auxiliar con shape n estampas por n aerogeneradores
@@ -128,7 +128,7 @@ class Ordenamiento:
             StructField("id_turbina", IntegerType(), True),
             StructField("Elevacion_m", DoubleType(), True)
         ])
-        parque_reorganizado = ss.createDataFrame(datos, schema)
+        parque_reorganizado = ss.createDataFrame(datos, schema).cache()
 
         print("PASO 6")
         direcciones_por_estampa = {}

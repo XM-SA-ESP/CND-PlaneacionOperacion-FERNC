@@ -8,8 +8,6 @@ from pyspark.sql.types import ArrayType, DoubleType
 from XM_FERNC_API.infraestructura.models.eolica.parametros import ParametrosTransversales
 
 
-
-
 # Función para calcular la potencia basada en la velocidad
 def calcular_potencia(temp_vel_ti, curvas_xarray, turbina_id):
     curvas = curvas_xarray.sel(turbina=turbina_id)

@@ -11,11 +11,9 @@ from azure.storage.blob._blob_client import BlobClient
 from azure.core.exceptions import ResourceNotFoundError
 from azure.identity import ClientSecretCredential
 from azure.keyvault.secrets import SecretClient
-from pyspark.sql import SparkSession, DataFrame
+from XM_FERNC_API.dominio.servicio.pyspark_service.pyspark_session import remover_archivo_databricks
 
-
-
-def generar_archivo_excel_y_subir_volumen( diccionario_hojas, nombre_archivo):
+def generar_archivo_excel_y_subir_volumen(diccionario_hojas, nombre_archivo):
     """
     Esta función toma un diccionario de DataFrames o Series y un nombre de archivo,
     y escribe cada DataFrame o Serie en una hoja separada de un archivo Excel.
@@ -43,29 +41,17 @@ def generar_archivo_excel_y_subir_volumen( diccionario_hojas, nombre_archivo):
 
     # Rebobinar el buffer al inicio
     excel_buffer.seek(0)
+    
     ruta_archivo = os.path.join(os.environ['VOLUME'], nombre_archivo)        
-        
-    if os.path.exists(ruta_archivo):
-        spark = SparkSession.builder.getOrCreate()
-        if 'PYTEST_CURRENT_TEST' not in os.environ:
-            from pyspark.dbutils import DBUtils
-            dbutils = DBUtils(spark)
-            dbutils.fs.rm(ruta_archivo)
-
+    remover_archivo_databricks(nombre_archivo)
     with open(ruta_archivo, "wb") as f:
         f.write(excel_buffer.getvalue())
-
+    
     return None
 
 
-
-from pyspark.sql import DataFrame
-
 class ClienteAzure:
-    def __init__(
-        self,
-        blob: str
-    ) -> None:
+    def __init__(self, blob: str) -> None:
         self.blob = blob
         self.instancia_servicio_cliente = self.__instancia_cliente_azure_init()
         self.cliente_storage = self.__blob_storage_init()
@@ -112,11 +98,7 @@ class ClienteAzure:
         """
 
         try:
-            cliente_storage = self.instancia_servicio_cliente.get_blob_client(
-                container=self.container, blob=self.blob, snapshot=None
-            )
-
-            return cliente_storage
+            return self.instancia_servicio_cliente.get_blob_client(container=self.container, blob=self.blob, snapshot=None)
         except Exception as e:
             print(f"Error: {str(e)}")
 
@@ -138,7 +120,7 @@ class ClienteAzure:
         except (ResourceNotFoundError, AttributeError):
             return BytesIO()
 
-    def archivo_leer(self) -> DataFrame:
+    def archivo_leer(self) -> pd.DataFrame:
         """
         Lee un archivo parquet desde 'archivo_blob' y devuelve un pandas DataFrame.
 
@@ -151,12 +133,11 @@ class ClienteAzure:
         """
 
         try:            
-            df = pd.read_parquet(self.archivo_blob)
-            return df
+            return pd.read_parquet(self.archivo_blob)
         except exceptions.NoDataError:
-            return DataFrame()
+            return pd.DataFrame()
 
-    def archivo_subir(self, df: DataFrame, nombre_blob: str) -> None:
+    def archivo_subir(self, df: pd.DataFrame, nombre_blob: str) -> None:
         """
         Sube un DataFrame de Pandas como un archivo Excel a un contenedor específico de Azure Blob Storage.
 
@@ -178,9 +159,7 @@ class ClienteAzure:
             archivo_csv.seek(0)
 
             # Crear una nueva instancia de cliente storage con el container para los resultados
-            cliente_storage_resultado = self.instancia_servicio_cliente.get_blob_client(
-                self.container, nombre_blob, snapshot=None
-            )
+            cliente_storage_resultado = self.instancia_servicio_cliente.get_blob_client(self.container, nombre_blob, snapshot=None)
 
             if cliente_storage_resultado.exists():
                 cliente_storage_resultado.delete_blob()
@@ -230,6 +209,7 @@ class ClienteAzure:
         else:
             cliente_storage_resultado.upload_blob(data=excel_buffer)
         return None
+
 
     def archivo_blob_borrar(self) -> None:
         """

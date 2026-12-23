@@ -1,39 +1,29 @@
+import os
 import unittest
 from unittest import mock
 import numpy as np
 import pandas as pd
 import polars as pl
 import pandas.testing as pdt
-
 from unittest.mock import patch, MagicMock
-from infraestructura.models.eolica.parametros import ParametrosTransversales
 
+from infraestructura.models.eolica.parametros import ParametrosTransversales
 from XM_FERNC_API.utils.manipulador_dataframe import ManipuladorDataframe
 from XM_FERNC_API.infraestructura.models.respuesta import Resultado
+from tests.conftest import DATA_DIR
 
 
 class TestManipuladorDataframe(unittest.TestCase):
     def setUp(self) -> None:
-        data = "./tests/data/test_dataframe.parquet"
+        data = os.path.join(DATA_DIR, "test_dataframe.parquet")
         self.df_pd = pd.read_parquet(data)
         self.manipulador_df_instancia = ManipuladorDataframe()
-        self.mock_series = pd.read_excel(
-            "./tests/data/test_series_tiempo.xlsx", index_col=0
-        )
-        self.mock_solpos = pd.read_excel(
-            "./tests/data/test_angulo_zenital.xlsx", index_col=0
-        )
-        self.mock_iext = pd.read_excel(
-            "./tests/data/test_iext.xlsx", index_col=0)
-        self.mock_dni_dhi = pd.read_excel(
-            "./tests/data/test_serie_dni_dhi.xlsx", index_col=0
-        )
-        self.mock_calculo_df = pd.read_excel(
-            "./tests/data/test_data_result_calculo_dni.xlsx", index_col=0
-        )
-        self.mock_df_combinado = pd.read_csv(
-            "./tests/data/test_df_combinado_.csv", index_col=0,
-        )
+        self.mock_series = pd.read_excel(os.path.join(DATA_DIR, "test_series_tiempo.xlsx"), index_col=0)
+        self.mock_solpos = pd.read_excel(os.path.join(DATA_DIR, "test_angulo_zenital.xlsx"), index_col=0)
+        self.mock_iext = pd.read_excel(os.path.join(DATA_DIR, "test_iext.xlsx"), index_col=0)
+        self.mock_dni_dhi = pd.read_excel(os.path.join(DATA_DIR, "test_serie_dni_dhi.xlsx"), index_col=0)
+        self.mock_calculo_df = pd.read_excel(os.path.join(DATA_DIR, "test_data_result_calculo_dni.xlsx"), index_col=0)
+        self.mock_df_combinado = pd.read_csv(os.path.join(DATA_DIR, "test_df_combinado_.csv"), index_col=0)
 
     def test_crear_df_calculo_dni(self):
         """
@@ -68,12 +58,7 @@ class TestManipuladorDataframe(unittest.TestCase):
         resultado_esperado = self.mock_df_combinado
 
         # Llamado al metodo
-        resultado = self.manipulador_df_instancia.combinar_dataframes(
-            mock_series_dni_dhi, mock_solpos, mock_iext
-        )
-
-        print(resultado.head(12))
-        print(resultado_esperado.head(12))
+        resultado = self.manipulador_df_instancia.combinar_dataframes(mock_series_dni_dhi, mock_solpos, mock_iext)
 
         # assert_frame_equal entre el resultado y el df esperado
         pdt.assert_frame_equal(resultado, resultado_esperado)
@@ -110,6 +95,31 @@ class TestManipuladorDataframe(unittest.TestCase):
 
         # assert_frame_equal entre el resultado y el df esperado
         pdt.assert_frame_equal(resultado, resultado_series)
+
+    def test_crear_serie_doy_offset_fijo_incluye_1992_1993(self):
+        horas = pd.date_range("1992-05-02 22:00", "1992-05-03 03:00", freq="h")
+        df = pd.DataFrame(
+            {"Ano": horas.year, "Mes": horas.month, "Dia": horas.day, "Hora": horas.hour}
+        )
+
+        with self.assertRaises(Exception):
+            self.manipulador_df_instancia.crear_serie_doy(df, "America/Bogota")
+
+        resultado = self.manipulador_df_instancia.crear_serie_doy(df, "Etc/GMT+5")
+
+        self.assertEqual(len(resultado), len(df))
+        self.assertTrue(all(o == pd.Timedelta(hours=-5) for o in resultado.map(lambda t: t.utcoffset())))
+
+    def test_offset_fijo_equivale_a_bogota_fuera_de_1992_1993(self):
+        horas = pd.date_range("2008-01-01 00:00", "2008-12-31 23:00", freq="h")
+        df = pd.DataFrame(
+            {"Ano": horas.year, "Mes": horas.month, "Dia": horas.day, "Hora": horas.hour}
+        )
+
+        fijo = self.manipulador_df_instancia.crear_serie_doy(df, "Etc/GMT+5")
+        region = self.manipulador_df_instancia.crear_serie_doy(df, "America/Bogota")
+
+        self.assertTrue((fijo.tz_convert("UTC") == region.tz_convert("UTC")).all())
 
     def test_filtrar_dataframe(self):
         df = pd.DataFrame(
@@ -313,7 +323,6 @@ class TestManipuladorDataframe(unittest.TestCase):
             Resultado(anio=2009, mes=9, valor=None), 
             Resultado(anio=2009, mes=10, valor=None), 
             Resultado(anio=2009, mes=11, valor=None)]
-        print(resultados)
         self.assertEqual(resultados, esperado_2)
         
 

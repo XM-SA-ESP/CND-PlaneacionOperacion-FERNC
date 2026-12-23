@@ -1,23 +1,27 @@
+import os
+import time
+import datetime
 import json
 import polars as pl
 import pandas as pd
 import numpy as np
 import xarray as xr
+from pathlib import Path
 
 from unittest import TestCase, mock
 from XM_FERNC_API.dominio.servicio.azure_blob.cliente_azure import ClienteAzure
-from XM_FERNC_API.dominio.servicio.eolica.servicio_eolicas import ServicioEolicas, convert_xarray
+from XM_FERNC_API.dominio.servicio.eolica.servicio_eolicas import ServicioEolicas, convert_xarray, timer as timereolica
 from infraestructura.models.eolica.parametros import (
-    JsonModelEolica,
-    ParametrosTransversales,
+    JsonModelEolica, ParametrosTransversales, ConfiguracionAnemometro
 )
-from utils.eolica.dataclasses_eolica import Aerogenerador, Modelo
-
+from utils.eolica.dataclasses_eolica import Aerogenerador, Modelo, Torre
+from XM_FERNC_API.dominio.servicio.pyspark_service.pyspark_session import remover_archivo_databricks
 
 class TestServicioEolicas(TestCase):
     """
     Test suite para el servicio ServicioEolicas
     """
+    DATA_PATH = Path(__file__).resolve().parents[3] / "data"
 
     def setUp(self):
         """
@@ -33,14 +37,12 @@ class TestServicioEolicas(TestCase):
         self.servicio_eolica_instancia = ServicioEolicas()
         self.servicio_eolica_instancia.sesion_spark = mock.MagicMock()
 
-        data = "./tests/data/test_dataframe.parquet"
+        data = str(self.DATA_PATH / "test_dataframe.parquet")
         self.df = pl.read_parquet(data)
         self.df_pd = pd.read_parquet(data)
-        self.mock_series = pd.read_excel(
-            "./tests/data/test_series_tiempo.xlsx", index_col=0
-        )
+        self.mock_series = pd.read_excel(self.DATA_PATH / "test_series_tiempo.xlsx", index_col=0)
 
-        with open("./tests/data/test_json_data_eolica.json") as f:
+        with open(self.DATA_PATH / "test_json_data_eolica.json") as f:
             json_data = json.load(f)
 
         self.params = JsonModelEolica(**json_data)
@@ -80,29 +82,19 @@ class TestServicioEolicas(TestCase):
             },
         )
 
-    """
-    @mock.patch.object(ClienteAzure, "archivo_leer")
-    @mock.patch.object(ClienteAzure, "archivo_blob_borrar")
-    @mock.patch("XM_FERNC_API.dominio.servicio.azure_blob.cliente_azure.ClienteAzure._ClienteAzure__instancia_cliente_azure_init")
-    @mock.patch("XM_FERNC_API.dominio.servicio.azure_blob.cliente_azure.ClienteAzure._ClienteAzure__blob_storage_init")
-    @mock.patch("XM_FERNC_API.dominio.servicio.azure_blob.cliente_azure.ClienteAzure._ClienteAzure__archivo_blob_obtener")
-    def test_generar_dataframe(self, mock_archivo_obtener, mock_storage_init, mock_azure_init, mock_archivo_borrar, mock_archivo_leer):
-        # Crear un objeto de prueba de JsonModelEolica con un nombre de blob simulado
-        mock_azure_init.return_value = "oiawhdewa"
-        mock_storage_init.return_value = "dadawd"
-        mock_archivo_obtener.return_value = "aeiodhaed"
-        expected_df = pl.DataFrame({"column1": [1, 2, 3], "column2": ["a", "b", "c"], "PresionAtmosferica": [1000, 2000, 2010]})
-        mock_archivo_leer.return_value = expected_df
-        ss = mock.MagicMock()
-        
-        # Llamar a la función generar_dataframe
-        df = self.servicio_eolica_instancia.generar_dataframe(self.params.ArchivoSeries.Nombre)
 
-        # Verificar que se llamó a archivo_leer con el nombre del blob correcto
-        mock_archivo_leer.assert_called_once_with()
-        self.assertIsInstance(df, pl.DataFrame)
-    """
+    @mock.patch.dict(os.environ, {'VOLUME': str(DATA_PATH), 'PYTEST_CURRENT_TEST': '1', 'CERT_PATH': os.path.join(DATA_PATH, "cacert.pem")})
+    def test_generar_dataframe(self):
+        nombre_blob = "/test_dataframe.parquet"
+        df = self.servicio_eolica_instancia.generar_dataframe(nombre_blob)
+
+        assert len(df) == 1000
+        assert set(df.columns) == {'Planta', 'Ano', 'Mes', 'Dia', 'Hora', 'Ghi', 'Ta'}
+        
+        remover_archivo_databricks(nombre_blob)
+        
     
+    @mock.patch.dict(os.environ, {'VOLUME': str(DATA_PATH), 'PYTEST_CURRENT_TEST': '1', 'CERT_PATH': os.path.join(DATA_PATH, "cacert.pem")})
     @mock.patch("XM_FERNC_API.dominio.servicio.eolica.servicio_eolicas.ServicioEolicas._ServicioEolicas__crear_lista_argumentos_correcciones")
     @mock.patch("utils.estructura_xarray.crear_estructura_xarray_vectorizado")
     @mock.patch("multiprocessing.Pool")
@@ -111,7 +103,25 @@ class TestServicioEolicas(TestCase):
         mock_params = mock.MagicMock()
         torre = mock.MagicMock()
         torre.dataframe = self.df_pd
-        torres = {'test_key': torre}
+        torres = {'test_key': torre}        
+        torres = {
+            "torre_1": Torre(
+                id="torre_1",
+                latitud=12.23587,
+                longitud=-7123587,
+                elevacion=0.0,
+                radio_r=10.0,
+                conf_anemometro=[
+                    ConfiguracionAnemometro(Anemometro=1, AlturaAnemometro=20.0),
+                    ConfiguracionAnemometro(Anemometro=2, AlturaAnemometro=40.0),
+                    ConfiguracionAnemometro(Anemometro=3, AlturaAnemometro=60.0),
+                ],
+                archivo_series="nombre_archivo",
+                dataframe=self.df_pd
+            ),
+            "dataframe": self.df_pd
+        }
+        
         modelos = {"modelo1": Modelo("modelo1", 1, 2, 3, 4, 5, 6, 7, 8, 9, None)}
         aerogeneradores = mock.MagicMock()
         aero_dict = mock.MagicMock()
@@ -133,7 +143,9 @@ class TestServicioEolicas(TestCase):
             mock.patch.object(self.servicio_eolica_instancia.manipulador_df, 'filtrar_por_mes') as mock_filtrar_por_mes, \
             mock.patch.object(self.servicio_eolica_instancia.manipulador_df, 'filtrar_por_dia') as mock_filtrar_por_dia, \
             mock.patch.object(self.servicio_eolica_instancia.manipulador_df, 'calcular_eda') as mock_calcular_eda, \
+            mock.patch.object(self.servicio_eolica_instancia.manipulador_df, 'obtener_serie_tiempo_eolica') as mock_obtener_serie_tiempo_eolica, \
             mock.patch.object(self.servicio_eolica_instancia, 'calcular_enficc') as mock_calcular_enficc, \
+            mock.patch.object(self.servicio_eolica_instancia, 'generar_dataframe') as mock_generar_dataframe, \
             mock.patch.object(self.servicio_eolica_instancia.generar_archivo, 'generar_archivo_excel') as mock_generar_archivo_excel:
 
             mock_actualizar_aerogenerador_a_torre_cercana.return_value = (mock_params, torres)
@@ -148,27 +160,38 @@ class TestServicioEolicas(TestCase):
             mock_cliente_azure.return_value = cliente_azure
             mock_filtrar_por_mes.return_value = mock.MagicMock()
             mock_filtrar_por_dia.return_value = mock.MagicMock()
+            mock_obtener_serie_tiempo_eolica.return_value = mock.MagicMock()
             resultado_enficc = mock.MagicMock()
             resultado_enficc.valor = 1.2345
             mock_calcular_enficc.return_value = resultado_enficc
             mock_generar_archivo_excel.return_value = mock.MagicMock()
+            mock_generar_dataframe.return_value = pd.DataFrame({"column1": [1, 2, 3], "column2": ["a", "b", "c"], "PresionAtmosferica": [1000, 2000, 2010]})
 
             mock_ordenamiento_vectorizado.return_value = {1: pd.DataFrame({"id_turbina": [1, 2, 3]})}
 
             self.servicio_eolica_instancia.ejecutar_calculos(mock_params)
-
+ 
             # Asegurar que los demas metodo fueron llamados
-            mock_params = mock_actualizar_aerogenerador_a_torre_cercana.assert_called_once_with(
-                mock_params
-            )
-            mock_ejecutar_calculo_temperatura_presion_densidad.assert_called_once_with(
-                torres
-            )
+            mock_params = mock_actualizar_aerogenerador_a_torre_cercana.assert_called_once_with(mock_params)
+            mock_ejecutar_calculo_temperatura_presion_densidad.assert_called_once_with(torres)
+            mock_crear_dict_modelos_aerogeneradores.assert_called_once()
+            assert mock_obtener_serie_tiempo_eolica.call_count == 1
             #mock_filtrar_por_mes.assert_called_once()
             #mock_filtrar_por_dia.assert_called_once()
-            mock_crear_dict_modelos_aerogeneradores.assert_called_once()
             #mock_calculo_pcc_aerogenerador.assert_called_once()
             #mock_calcular_h_buje_promedio.assert_called_once()
+            
+            pc = self.params
+            pc.ParametrosTransversales.InformacionMedida = False
+            self.servicio_eolica_instancia.ejecutar_calculos(pc)
+            assert mock_crear_dict_modelos_aerogeneradores.call_count == 2
+            assert mock_obtener_serie_tiempo_eolica.call_count == 2
+
+            pc.ParametrosTransversales.InformacionMedida = True
+            self.servicio_eolica_instancia.ejecutar_calculos(pc)
+            assert mock_crear_dict_modelos_aerogeneradores.call_count == 3
+            assert mock_obtener_serie_tiempo_eolica.call_count == 3
+
 
     def test_actualizar_aerogenerador_a_torre_cercana(self):
         with mock.patch.object(
@@ -384,3 +407,16 @@ class TestServicioEolicas(TestCase):
         # Verificar si la función fue llamada con los argumentos correctos
         mock_cliente._ClienteServiceBusTransversal__crear_df_energia_planta.assert_called_once_with(
             estructura_xarray, serie_tiempo)
+    
+    def test_timer(self):
+        start = time.time()
+        end = start
+        result = timereolica(start,end)
+        expected = "00:00:00.00"
+        self.assertEqual(result, expected)
+        
+        start =  datetime.datetime(2026, 7, 15, 5, 0, 0).timestamp()
+        end = datetime.datetime(2026, 7, 15, 10, 55, 20).timestamp()
+        result = timereolica(start,end)
+        expected = "05:55:20.00"
+        self.assertEqual(result, expected)

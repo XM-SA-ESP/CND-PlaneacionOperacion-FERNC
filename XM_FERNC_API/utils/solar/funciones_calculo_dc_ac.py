@@ -43,7 +43,6 @@ class CalculoDCAC:
         Retorno:
         - pd.Series: Serie que representa la potencia de salida en CA del sistema fotovoltaico.
         """
-        
         energia_dc = self.calculo_potencia_dc(pvsys, lista_array, params_trans, params_modulo)        
         energia_ac = self.calculo_potencia_ac(energia_dc, params_inversor)
         energia_ac = energia_ac * params_inversor.NInv
@@ -73,7 +72,6 @@ class CalculoDCAC:
         resultado = pvsys.scale_voltage_current_power(tuple(lista_array), unwrap=False)        
         lista_resultados = []        
         for df in resultado:
-
             df = df[["i_mp", "v_mp", "p_mp"]].copy()
             energia_dc = self.ajuste_potencia_perdidas(df, psi, params_trans.L)
             lista_resultados.append(energia_dc)
@@ -133,8 +131,8 @@ class CalculoDCAC:
         # Combinar datos del inversor con datos de entrada
         inv_dict = {**inverter_fit, **inverter_data}
         
-        v_dc = tuple([dc_df.loc[:, "v_mp"] for dc_df in lista_energia])
-        p_dc = tuple([dc_df.loc[:, "p_mp"] for dc_df in lista_energia])
+        v_dc = tuple(dc_df.loc[:, "v_mp"] for dc_df in lista_energia)
+        p_dc = tuple(dc_df.loc[:, "p_mp"] for dc_df in lista_energia)
 
         resultado = xm_solarlib.inverter.sandia_multi(
             v_dc=v_dc,
@@ -181,9 +179,7 @@ class CalculoDCAC:
         Retorno:
         - pd.DataFrame: DataFrame ajustado con las pérdidas aplicadas a 'i_mp' y 'p_mp'.
         """
-        df[["i_mp", "p_mp"]] = df[["i_mp", "p_mp"]].apply(
-            lambda x: x * (1 - (psi / 100)) * (1 - (l / 100))
-        )
+        df[["i_mp", "p_mp"]] = df[["i_mp", "p_mp"]].apply(lambda x: x * (1 - (psi / 100)) * (1 - (l / 100)))
         return df
 
     def ajuste_potencia_con_ihf_perdidas(
@@ -208,8 +204,11 @@ class CalculoDCAC:
 
         series = series * (1 - (kpc / 100)) * (1 - (kt / 100)) * (1 - (kin / 100)) * (1 - ihf)
 
-        # Limitar el valor máximo de la potencia total ajustada a Ppi para cada índice
-        series = series.clip(upper=params_trans.Ppi/1000)
+        # Limitar el valor máximo de la potencia total ajustada a Ppi para cada índice.
+        # Ppi llega en W (plantilla "Ppi [W]") y la serie ya está en kWh por hora (kW promedio,
+        # ver obtener_energia), por eso se divide entre 1000. Sin la conversión el límite
+        # queda 1000 veces más alto y nunca se aplica.
+        series = series.clip(upper=params_trans.Ppi / 1000)
 
         return series
 

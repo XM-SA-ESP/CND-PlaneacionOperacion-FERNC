@@ -24,7 +24,6 @@ def efecto_estela_vectorizado_refactor(
     txt_vel_dataset = 'velocidad_grandes_parques' if offshore else 'velocidad_viento'
     CONSTANTE_RADIO_ESTELA = cre
     wind_direction_rad = np.deg2rad(estructura_info['direccion_viento'])
-    
 
     vecdir_tj = np.array([
         -np.cos(wind_direction_rad),  # [rad]
@@ -67,20 +66,19 @@ def efecto_estela_vectorizado_refactor(
         raise ValueError("Error en estela en np.isnan")
 
     
-    def _spline_cubico(cur_vel, cur_coef, temp_vel):
+    def _spline_cubico3(cur_vel, cur_coef, temp_vel):
         return scipy.interpolate.splev(x=temp_vel, tck=scipy.interpolate.splrep(cur_vel, cur_coef, k=3))
 
     try:
-        aux_ct = np.array([_spline_cubico(curvas_info['cur_vel'][i],
+        aux_ct = np.array([_spline_cubico3(curvas_info['cur_vel'][i],
                                             curvas_info['cur_coef'][i] , 
                                             temp_vel_ti[i]) for i in range(n_turbinas)])
     except Exception as e:
         raise ValueError(f"Error en estela en aux_ct: {e}")
 
-    
     if np.isnan(aux_ct).any():
         raise ValueError("Error en estela en if np.isnan 2")
-            
+
     cth = aux_ct * densidades_turbine / densidad
 
     estela_ji = temp_vel_ti * (1 - (1 - np.sqrt(1 - cth))*(caracteristicas_df['radio'][turbine_info['id_turbina']].values/radio_estela)**2)
@@ -107,12 +105,9 @@ def efecto_estela_vectorizado_refactor(
             raise ValueError("Error en estela en if np.isnan 3")
         return resultado
 
-
     d = np.array([_norma_distancia_estela_rotor(i) for i in range(n_turbinas)])
 
-
     # Cálculo del área de efecto de la estela de Tj sobre el rotor de la turbina t_i
-        
     radio_turbina = np.repeat(radios[None,:], repeats=n_turbinas, axis=0)
     area_rotor = np.repeat(area_rotor[None,:], repeats=n_turbinas, axis=0)
 
@@ -120,13 +115,11 @@ def efecto_estela_vectorizado_refactor(
         def area_influencia_estela_caso1():
             d1 = abs(((radio_turbina**2) - (radio_estela**2) + (d**2)) / (2*d))
             z = abs((radio_turbina**2) - (d1**2))**0.5
-
             return (radio_turbina**2) * np.arccos(d1/radio_turbina) + (radio_estela**2) * np.arccos((d-d1)/radio_estela) - (d*z)
 
         def area_influencia_estela_caso2():
             d1 = abs(((radio_turbina**2) - (radio_estela**2) + (d**2)) / (2*d))
             z = abs((radio_turbina**2) - (d1**2))**0.5
-
             return area_rotor - (radio_turbina**2) * np.arccos(d1/radio_turbina) + (radio_estela**2) * np.arccos((d-d1)/radio_estela) - (d*z)
 
         NUMPY_CONDITIONS = [d >= (radio_turbina + radio_estela),
@@ -142,8 +135,7 @@ def efecto_estela_vectorizado_refactor(
         resultado =  np.select(condlist=NUMPY_CONDITIONS, choicelist=NUMPY_CHOICES, default=area_rotor)
         return resultado
 
-
-    ashad = np.array(list(map(lambda x, y, z, w: _koch(x, y, z, w), radio_turbina.flatten(), area_rotor.flatten(), radio_estela.flatten(), d.flatten()))).reshape(n_turbinas, n_turbinas)
+    ashad = np.array([_koch(x, y, z, w) for x, y, z, w in zip(radio_turbina.flatten(), area_rotor.flatten(), radio_estela.flatten(), d.flatten())]).reshape(n_turbinas, n_turbinas)
     ashad[np.isnan(ashad)] = 0
 
     beta = ashad / area_rotor ###
@@ -153,7 +145,6 @@ def efecto_estela_vectorizado_refactor(
 
     suma = np.sum(beta * squared_difference * rectificador, axis=1)       
 
-    
     # Velocidad perturbada por efecto estela
     vel_perturbada = temp_vel_ti - np.sqrt(suma)
     vel_perturbada = np.where(np.isnan(vel_perturbada) == True, temp_vel_ti, vel_perturbada)
@@ -175,8 +166,6 @@ class Estela:
     )
 
 
-
-
     def efecto_estela_vectorizado(
         self,
         offshore: bool,
@@ -194,7 +183,6 @@ class Estela:
         txt_vel_dataset = 'velocidad_grandes_parques' if offshore else 'velocidad_viento'
         CONSTANTE_RADIO_ESTELA = cre
         wind_direction_rad = np.deg2rad(dataset['direccion_viento'].values.T[n_estampa_df[0]])
-        
 
         vecdir_tj = np.array([
             -np.cos(wind_direction_rad),  # [rad]
@@ -217,7 +205,6 @@ class Estela:
                 (elevations[t_i] + heights[t_i]) - (elevations + heights)
             ])
 
-        
         vecdirtur = [_vector_tij(t_i) for t_i in range(0, n_turbinas)]      
         proyec = np.sum(vecdirtur * vecdir_tj, axis=1)
         proyec = np.clip(proyec, 0, None)
@@ -229,26 +216,22 @@ class Estela:
         if np.isnan(radio_estela).any():
             raise ValueError("Error en estela en np.isnan")
 
-        
+
         def _spline_cubico(curvas, temp_vel):
             cur_vel, cur_coef = curvas["cur_vel"].values, curvas["cur_coef"].values
             return scipy.interpolate.splev(x=temp_vel, tck=scipy.interpolate.splrep(cur_vel, cur_coef, k=3))
 
-        curvas_list = [curvas_xarray.sel(turbina=i+1) for i in range(n_turbinas)]
-
         try:
+            curvas_list = [curvas_xarray.sel(turbina=i+1) for i in range(n_turbinas)]
             aux_ct = np.array([_spline_cubico(curvas_list[i], temp_vel_ti[i]) for i in range(n_turbinas)])
         except Exception as e:
             raise ValueError(f"Error en estela en aux_ct: {e}")
 
-        
         if np.isnan(aux_ct).any():
             raise ValueError("Error en estela en if np.isnan 2")
              
         cth = aux_ct * caracteristicas_tij['densidad'].values / densidad.iloc[n_estampa_df[0]].values
 
-        
-        
         radio_values = caracteristicas_tij['radio'][n_estampa_df[1]['id_turbina']].values
         altura_buje_values = caracteristicas_tij['altura_buje'][n_estampa_df[1]['id_turbina']].values
         longitud_m_values = n_estampa_df[1]['longitud_m'].values
@@ -267,7 +250,6 @@ class Estela:
             (elevacion_m_values + altura_buje_values) * rectificador
         ], axis=-1)
 
-        
         # Distancia entre el centro de la estela Tj y el centro del rotor de la turbina t_i
         altura_buje_values = caracteristicas_tij['altura_buje'][n_estampa_df[1]['id_turbina']].values
 
@@ -282,28 +264,22 @@ class Estela:
                 raise ValueError("Error en estela en if np.isnan 3")
             return resultado
 
-
         d = np.array([_norma_distancia_estela_rotor(i) for i in range(n_turbinas)])
 
-
         # Cálculo del área de efecto de la estela de Tj sobre el rotor de la turbina t_i
-          
         radio_turbina = np.repeat(caracteristicas_tij['radio'].values[None,:], repeats=n_turbinas, axis=0)
         area_rotor = np.repeat(caracteristicas_tij['area_rotor'].values[None,:], repeats=n_turbinas, axis=0)
-
 
 
         def _koch(radio_turbina, area_rotor, radio_estela, d):
             def area_influencia_estela_caso1():
                 d1 = abs(((radio_turbina**2) - (radio_estela**2) + (d**2)) / (2*d))
                 z = abs((radio_turbina**2) - (d1**2))**0.5
-
                 return (radio_turbina**2) * np.arccos(d1/radio_turbina) + (radio_estela**2) * np.arccos((d-d1)/radio_estela) - (d*z)
 
             def area_influencia_estela_caso2():
                 d1 = abs(((radio_turbina**2) - (radio_estela**2) + (d**2)) / (2*d))
                 z = abs((radio_turbina**2) - (d1**2))**0.5
-
                 return area_rotor - (radio_turbina**2) * np.arccos(d1/radio_turbina) + (radio_estela**2) * np.arccos((d-d1)/radio_estela) - (d*z)
 
             NUMPY_CONDITIONS = [d >= (radio_turbina + radio_estela),
@@ -319,8 +295,7 @@ class Estela:
             resultado =  np.select(condlist=NUMPY_CONDITIONS, choicelist=NUMPY_CHOICES, default=area_rotor)
             return resultado
 
-
-        ashad = np.array(list(map(lambda x, y, z, w: _koch(x, y, z, w), radio_turbina.flatten(), area_rotor.flatten(), radio_estela.flatten(), d.flatten()))).reshape(n_turbinas, n_turbinas)
+        ashad = np.array([_koch(x, y, z, w) for x, y, z, w in zip(radio_turbina.flatten(), area_rotor.flatten(), radio_estela.flatten(), d.flatten())]).reshape(n_turbinas, n_turbinas)
         ashad[np.isnan(ashad)] = 0
  
         beta = ashad / area_rotor
@@ -330,7 +305,6 @@ class Estela:
 
         suma = np.sum(beta * squared_difference * rectificador, axis=1)       
 
-        
         # Velocidad perturbada por efecto estela
         vel_perturbada = temp_vel_ti - np.sqrt(suma)
         vel_perturbada = np.where(np.isnan(vel_perturbada) == True, temp_vel_ti, vel_perturbada)
